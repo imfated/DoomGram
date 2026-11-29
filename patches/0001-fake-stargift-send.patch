@@ -606,7 +606,7 @@ index e1624f6..f9b5e56 100644
 +                    guard let chosen else {
 +                        return
 +                    }
-+                    let deliver = {
++                    let deliver: () -> Void = {
 +                        self.deliver(account: context.account, peerId: peerId, authorId: authorId, incoming: incoming, gift: chosen, text: step.caption, entities: nil, hideName: false)
 +                    }
 +                    let wait = fireAt.timeIntervalSinceNow
