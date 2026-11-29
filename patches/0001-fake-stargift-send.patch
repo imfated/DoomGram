@@ -166,7 +166,7 @@ index e1624f6..f9b5e56 100644
                  let _ = (self.optionsPromise.get()
                  |> filter { $0 != nil }
                  |> take(1)
-@@ -2292,3 +2348,401 @@ func hasFirstResponder(_ view: UIView) -> Bool {
+@@ -2292,3 +2348,505 @@ func hasFirstResponder(_ view: UIView) -> Bool {
      }
      return false
  }
@@ -187,9 +187,9 @@ index e1624f6..f9b5e56 100644
 +
 +    @discardableResult
 +    public static func deliver(account: Account, peerId: PeerId, authorId: PeerId, incoming: Bool, gift: StarGift, text: String?, entities: [MessageTextEntity]? = nil, hideName: Bool, bearFile: String? = nil) -> Bool {
-+        let key = "\(account.peerId.toInt64()):\(peerId.toInt64()):\(incoming)"
++        let key = "\(account.peerId.toInt64()):\(peerId.toInt64()):\(incoming):\(Self.deliveryIdentity(gift)):\(text ?? "")"
 +        let now = Date().timeIntervalSince1970
-+        if let previous = Self.recentDeliveries[key], now - previous < 4 {
++        if let previous = Self.recentDeliveries[key], now - previous < 0.35 {
 +            return false
 +        }
 +        Self.recentDeliveries[key] = now
@@ -212,6 +212,15 @@ index e1624f6..f9b5e56 100644
 +            let _ = transaction.addMessages([message], location: .Random)
 +        }).start()
 +        return true
++    }
++
++    private static func deliveryIdentity(_ gift: StarGift) -> String {
++        switch gift {
++        case let .generic(item):
++            return "g:\(item.id)"
++        case let .unique(item):
++            return "u:\(item.slug)"
++        }
 +    }
 +
 +    public static func remember(sender: PeerId, recipient: PeerId, gift: StarGift, text: String?, hideName: Bool) {
@@ -520,6 +529,98 @@ index e1624f6..f9b5e56 100644
 +        })
 +    }
 +
++    private struct MusicStep {
++        var unique: Bool
++        var query: String
++        var caption: String?
++    }
++
++    private static func musicInterval(_ raw: String) -> TimeInterval? {
++        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard value.hasPrefix("#") else {
++            return nil
++        }
++        value = String(value.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
++        guard value.hasPrefix("music") else {
++            return nil
++        }
++        let digits = value.filter(\.isNumber)
++        let seconds = Double(digits) ?? 2
++        return min(max(seconds, 0.4), 30)
++    }
++
++    private static func musicScript(_ text: String) -> (interval: TimeInterval, steps: [MusicStep])? {
++        let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
++        guard let header = lines.first, let interval = Self.musicInterval(header) else {
++            return nil
++        }
++        var steps: [MusicStep] = []
++        var index = 1
++        while index < lines.count {
++            guard let command = Self.looseCommand(lines[index]) else {
++                index += 1
++                continue
++            }
++            index += 1
++            var caption: [String] = []
++            while index < lines.count && Self.looseCommand(lines[index]) == nil && Self.musicInterval(lines[index]) == nil {
++                caption.append(lines[index])
++                index += 1
++            }
++            let text = caption.joined(separator: "\n")
++            steps.append(MusicStep(unique: command.unique, query: command.query, caption: text.isEmpty ? nil : text))
++        }
++        guard !steps.isEmpty else {
++            return nil
++        }
++        return (interval, steps)
++    }
++
++    private static func playMusicScript(context: AccountContext, message: Message, key: String) -> Bool {
++        guard let script = Self.musicScript(message.text) else {
++            return false
++        }
++        let incoming = message.flags.contains(.Incoming)
++        if !incoming, message.author?.id != context.account.peerId {
++            return false
++        }
++        self.startedCommands.insert(key)
++        self.hiddenCommands.insert(key)
++        let peerId = message.id.peerId
++        let authorId = incoming ? (message.author?.id ?? peerId) : context.account.peerId
++        let keepUpdated = context.engine.payments.keepStarGiftsUpdated().start()
++        let _ = (context.engine.payments.cachedStarGifts()
++        |> filter { $0 != nil }
++        |> take(1)
++        |> deliverOnMainQueue).start(next: { starGifts in
++            keepUpdated.dispose()
++            guard let starGifts else {
++                self.hiddenCommands.remove(key)
++                self.startedCommands.remove(key)
++                return
++            }
++            let started = Date()
++            for (offset, step) in script.steps.enumerated() {
++                let fireAt = started.addingTimeInterval(script.interval * Double(offset))
++                Self.resolve(context: context, gifts: starGifts, unique: step.unique, query: step.query, completion: { chosen in
++                    guard let chosen else {
++                        return
++                    }
++                    let deliver = {
++                        self.deliver(account: context.account, peerId: peerId, authorId: authorId, incoming: incoming, gift: chosen, text: step.caption, entities: nil, hideName: false)
++                    }
++                    let wait = fireAt.timeIntervalSinceNow
++                    if wait <= 0 {
++                        deliver()
++                    } else {
++                        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: deliver)
++                    }
++                })
++            }
++        })
++        return true
++    }
++
 +    public static func consumeCommandMessage(context: AccountContext, message: Message) {
 +        guard self.visualEnabled, message.id.namespace != Namespaces.Message.Local else {
 +            return
@@ -535,6 +636,9 @@ index e1624f6..f9b5e56 100644
 +            }
 +        }
 +        if self.absorbCustom(context: context, message: message, entities: sourceEntities, key: key) {
++            return
++        }
++        if self.playMusicScript(context: context, message: message, key: key) {
 +            return
 +        }
 +        guard let command = Self.parseCommand(text: message.text, entities: sourceEntities) else {
