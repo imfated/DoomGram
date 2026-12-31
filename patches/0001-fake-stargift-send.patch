@@ -208,7 +208,7 @@ index e1624f6..f9b5e56 100644
 +                action = TelegramMediaAction(action: .starGiftUnique(gift: gift, isUpgrade: false, isTransferred: false, savedToProfile: false, canExportDate: nil, transferStars: nil, isRefunded: false, isPrepaidUpgrade: false, peerId: nil, senderId: nil, savedId: nil, resaleAmount: resale, canTransferDate: nil, canResaleDate: nil, dropOriginalDetailsStars: nil, assigned: false, fromOffer: false, canCraftAt: nil, isCrafted: false, text: text, entities: entities, nameHidden: hideName))
 +            }
 +            let flags: StoreMessageFlags = incoming ? StoreMessageFlags(MessageFlags.Incoming) : []
-+            let message = StoreMessage(peerId: peerId, namespace: Namespaces.Message.Local, customStableId: nil, globallyUniqueId: randomId, groupingKey: nil, threadId: nil, timestamp: timestamp, flags: flags, tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: authorId, text: "", attributes: [], media: [action])
++            let message = StoreMessage(peerId: peerId, namespace: Namespaces.Message.Local, customStableId: nil, globallyUniqueId: randomId, groupingKey: nil, threadId: nil, timestamp: timestamp, flags: flags, tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: authorId, text: text ?? "", attributes: [], media: [action])
 +            let _ = transaction.addMessages([message], location: .Random)
 +        }).start()
 +        return true
@@ -294,7 +294,7 @@ index e1624f6..f9b5e56 100644
 +
 +    private static let numberedGiftIds: [Int64] = [
 +        5170145012310081615,
-+        5170233102089322756,
++        5884084605446784134,
 +        5170250947678437525,
 +        5168103777563050263,
 +        5170144170496491616,
@@ -318,19 +318,32 @@ index e1624f6..f9b5e56 100644
 +    }
 +
 +    private static func genericGift(_ gifts: [StarGift], index: Int) -> StarGift.Gift? {
-+        var byId: [Int64: StarGift.Gift] = [:]
++        if index >= 1 && index <= Self.numberedGiftIds.count {
++            let want = Self.numberedGiftIds[index - 1]
++            var knownPresent = false
++            var found: StarGift.Gift?
++            for gift in gifts {
++                if case let .generic(item) = gift {
++                    if Self.numberedGiftIds.contains(item.id) {
++                        knownPresent = true
++                    }
++                    if item.id == want {
++                        found = item
++                    }
++                }
++            }
++            if found != nil || knownPresent {
++                return found
++            }
++        }
 +        var all: [StarGift.Gift] = []
 +        for gift in gifts {
 +            if case let .generic(item) = gift {
-+                byId[item.id] = item
 +                all.append(item)
 +            }
 +        }
-+        let knownPresent = Self.numberedGiftIds.contains(where: { byId[$0] != nil })
++        let knownPresent = all.contains(where: { Self.numberedGiftIds.contains($0.id) })
 +        if knownPresent {
-+            if index >= 1 && index <= Self.numberedGiftIds.count {
-+                return byId[Self.numberedGiftIds[index - 1]]
-+            }
 +            let extras = all.filter { !Self.numberedGiftIds.contains($0.id) }.sorted { $0.id < $1.id }
 +            let extraIndex = index - Self.numberedGiftIds.count - 1
 +            if extraIndex >= 0 && extraIndex < extras.count {
@@ -615,8 +628,9 @@ index e1624f6..f9b5e56 100644
 +                    guard let chosen else {
 +                        return
 +                    }
++                    let caption = step.caption
 +                    let deliver: () -> Void = {
-+                        self.deliver(account: context.account, peerId: peerId, authorId: authorId, incoming: incoming, gift: chosen, text: step.caption, entities: nil, hideName: false)
++                        self.deliver(account: context.account, peerId: peerId, authorId: authorId, incoming: incoming, gift: chosen, text: caption, entities: [], hideName: false)
 +                    }
 +                    let wait = fireAt.timeIntervalSinceNow
 +                    if wait <= 0 {

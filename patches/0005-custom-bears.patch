@@ -220,7 +220,7 @@ index 0000000..82b7754
 +import UniformTypeIdentifiers
 +
 +public enum GiftCamBears {
-+    public static let bearGiftId: Int64 = 5170233102089322756
++    public static let bearGiftId: Int64 = 5884084605446784134
 +
 +    public struct Bear: Codable, Equatable {
 +        public var id: String
