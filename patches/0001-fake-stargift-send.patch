@@ -166,7 +166,7 @@ index e1624f6..f9b5e56 100644
                  let _ = (self.optionsPromise.get()
                  |> filter { $0 != nil }
                  |> take(1)
-@@ -2292,3 +2348,514 @@ func hasFirstResponder(_ view: UIView) -> Bool {
+@@ -2292,3 +2348,528 @@ func hasFirstResponder(_ view: UIView) -> Bool {
      }
      return false
  }
